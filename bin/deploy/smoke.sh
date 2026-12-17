@@ -12,6 +12,20 @@ fails=0
 check() { # <label> <expected> <actual>
   if [ "$2" = "$3" ]; then ok "$1 ($3)"; else err "$1 — got $3, want $2"; fails=$((fails+1)); fi
 }
+# Re-run a probe up to 3 times, 3s apart, before reporting what it returned:
+# one dropped connection or a Cloudflare edge hiccup is not an outage.
+probe() { # <expected> <fn> <path>
+  local got i
+  for i in 1 2 3; do
+    got="$("$2" "$3" || true)"
+    [ "$got" = "$1" ] && break
+    [ "$i" -lt 3 ] && sleep 3
+  done
+  printf '%s' "$got"
+}
+
+# Do not judge a stack that has not finished booting.
+wait_healthy 90 || fails=$((fails+1))
 
 # ── internal (prod loopback; XFP https so SECURE_SSL_REDIRECT does not 301) ──
 ihdr=(-H "Host: $PUBLIC_HOST" -H "X-Forwarded-Proto: https")
@@ -19,8 +33,8 @@ icode() { ssh_prod "curl -s -m 10 -o /dev/null -w '%{http_code}' \
             -H 'Host: $PUBLIC_HOST' -H 'X-Forwarded-Proto: https' '$INTERNAL_URL$1'"; }
 
 log "internal smoke ($INTERNAL_URL)"
-check "internal /healthz" 200 "$(icode /healthz)"
-check "internal /en/"     200 "$(icode /en/)"
+check "internal /healthz" 200 "$(probe 200 icode /healthz)"
+check "internal /en/"     200 "$(probe 200 icode /en/)"
 
 # media: fetch a REAL logo path from the DB, so the check is data-driven and
 # proves the production media route (the bug that DEBUG-only routing hid).
@@ -30,7 +44,7 @@ printf '%s\n' "select split_part(logo_url,'?',1) from menu_company where logo_ur
 EOF
 )"
 if [ -n "$mediapath" ]; then
-  check "internal media ($mediapath)" 200 "$(icode "$mediapath")"
+  check "internal media ($mediapath)" 200 "$(probe 200 icode "$mediapath")"
 else
   log "no company logo in DB — skipping media check"
 fi
@@ -38,8 +52,8 @@ fi
 # ── public (real gaamos.io through Cloudflare) ──────────────────────────────
 lcode() { curl -s -m 12 -o /dev/null -w '%{http_code}' "$LIVE_URL$1"; }
 log "public smoke ($LIVE_URL)"
-check "live /en/" 200 "$(lcode /en/)"
-check "live /ka/" 200 "$(lcode /ka/)"
+check "live /en/" 200 "$(probe 200 lcode /en/)"
+check "live /ka/" 200 "$(probe 200 lcode /ka/)"
 
 # content sanity: the current design is the blue palette, not the old red.
 body="$(curl -s -m 12 "$LIVE_URL/en/" || true)"

@@ -20,13 +20,27 @@ if [ "${1:-}" != "--yes" ]; then
   case "$ans" in y|Y|yes) ;; *) log "aborted before the live step (nothing changed on prod)"; exit 0;; esac
 fi
 
-"$HERE/release.sh" "$TAG"
+# Pin the rollback target NOW, from what prod is actually running, so a
+# failure at any later point rolls back to exactly this — never to a stale
+# .deploy_prev_tag left by an earlier release.
+PREV="$(prod_current_tag)" || die "cannot read the tag prod is running — aborting before the live step"
+
+set +e
+"$HERE/release.sh" "$TAG"; rc=$?
+set -e
+if [ "$rc" -eq 3 ]; then
+  die "release refused before touching live (nothing changed on prod)"
+elif [ "$rc" -ne 0 ]; then
+  err "release of $TAG failed after touching live — auto-rolling back"
+  "$HERE/rollback.sh" "$PREV"
+  die "deploy of $TAG failed during release and was rolled back"
+fi
 
 # ── smoke gate + auto-rollback ──────────────────────────────────────────
 if "$HERE/smoke.sh"; then
   ok "DEPLOY GREEN — $TAG is live"
 else
   err "smoke failed after release — auto-rolling back"
-  "$HERE/rollback.sh"
+  "$HERE/rollback.sh" "$PREV"
   die "deploy of $TAG failed smoke and was rolled back"
 fi

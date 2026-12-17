@@ -48,9 +48,15 @@ compute_tag() {
   echo "${sha}${dirty}-${ENV}"
 }
 
+# Every call reuses ONE multiplexed SSH connection (ControlMaster). The
+# pipeline makes a dozen calls in a row; opening a fresh connection for each
+# got throttled by prod's sshd and showed up as false-red smoke
+# ("Connection reset by peer", internal 000). The master lingers 120s.
+SSH_MUX=(-o ControlMaster=auto -o "ControlPath=${TMPDIR:-/tmp}/gaamos-ssh-%r@%h:%p"
+         -o ControlPersist=120)
 ssh_prod() { ssh -i "$SSH_KEY" -o PreferredAuthentications=publickey \
                  -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
-                 "$PROD_USER@$PROD_HOST" "$@"; }
+                 "${SSH_MUX[@]}" "$PROD_USER@$PROD_HOST" "$@"; }
 
 # Run a bash script (from stdin) on prod AS appuser, with the rootless Docker
 # env already exported and cwd at the v2 project dir.
@@ -70,5 +76,49 @@ tunnel_open() {
 }
 tunnel_close() { ssh -S "$TUN_CTL" -O exit "$PROD_USER@$PROD_HOST" 2>/dev/null || true; }
 
-# Read / write the WEB_TAG currently released on prod (drives rollback).
-prod_current_tag() { ssh_prod "sudo grep -E '^WEB_TAG=' $PROD_DIR/.env | cut -d= -f2"; }
+# The tag prod is ACTUALLY running, read from the live web container's image
+# (not from .env, which says what was intended). Prints nothing and returns
+# non-zero if it cannot be determined — callers must treat that as fatal,
+# never as "no previous release" (that is how prev=none got recorded).
+prod_current_tag() {
+  local img
+  img="$(prun <<'EOF'
+docker inspect -f '{{.Config.Image}}' gaamos-v2-web-1
+EOF
+)" || return 1
+  img="$(printf '%s' "$img" | tail -1 | tr -d '[:space:]')"
+  case "$img" in
+    "$IMAGE":*) printf '%s\n' "${img##*:}" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Block until prod's web answers /healthz with 200 (or give up). A container in
+# state "running" is not yet serving: uvicorn boots, migrations run. Smoking
+# before this is what produced the repeated false-red first smoke.
+wait_healthy() { # [timeout_seconds]
+  local timeout="${1:-90}"
+  log "waiting for /healthz=200 on prod (up to ${timeout}s)"
+  if ssh_prod "for i in \$(seq 1 $timeout); do
+        c=\$(curl -s -m 5 -o /dev/null -w '%{http_code}' \
+             -H 'Host: $PUBLIC_HOST' -H 'X-Forwarded-Proto: https' '$INTERNAL_URL/healthz')
+        [ \"\$c\" = 200 ] && exit 0; sleep 1; done; exit 1"; then
+    ok "web is serving"
+  else
+    err "web did not answer /healthz=200 within ${timeout}s"; return 1
+  fi
+}
+
+# Only a clean, committed main that is already on origin may be built for
+# prod: the tag must trace to a commit everyone can see. Set
+# ALLOW_UNRELEASED=1 only to deliberately build a test image (never release it).
+require_releasable_tree() {
+  [ "${ALLOW_UNRELEASED:-0}" = 1 ] && { log "ALLOW_UNRELEASED=1 — skipping release guard"; return 0; }
+  local branch
+  branch="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)"
+  [ "$branch" = main ] || die "on '$branch' — prod builds come from main only"
+  [ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || die "working tree is dirty — commit or stash first"
+  git -C "$REPO_ROOT" fetch -q origin main || die "could not fetch origin/main"
+  [ "$(git -C "$REPO_ROOT" rev-parse HEAD)" = "$(git -C "$REPO_ROOT" rev-parse origin/main)" ] \
+    || die "main is not equal to origin/main — push (or pull) first"
+}

@@ -63,6 +63,11 @@ $COMPOSE exec -T "$SERVICE" python manage.py collectstatic --noinput
 echo "==> restart $SERVICE"
 $COMPOSE restart "$SERVICE"
 
+# The celery worker never reloads on its own: without this it keeps running
+# whatever code it booted with (it once ran five-week-old code on stage).
+echo "==> restart ${WORKER_SERVICE:-worker}"
+$COMPOSE restart "${WORKER_SERVICE:-worker}"
+
 if [ "$before" = "$after" ]; then
   echo "==> done (no new commits; container refreshed at $after)"
 else

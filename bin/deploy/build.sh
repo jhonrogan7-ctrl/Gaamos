@@ -6,6 +6,7 @@
 # Usage: bin/deploy/build.sh            (prints the tag on stdout)
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+require_releasable_tree
 TAG="$(compute_tag)"
 REF="$IMAGE:$TAG"
 
