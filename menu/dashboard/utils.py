@@ -7,11 +7,27 @@ from django.conf import settings
 from . import poster
 
 
+def company_base_url(company, scheme='https'):
+    """The canonical origin for a venue's QR codes: its own domain when one is
+    mapped (CUSTOM_DOMAINS), else <slug>.<BASE_DOMAIN>."""
+    from config.custom_domains import primary_domain_for
+    domain = primary_domain_for(company.slug, getattr(settings, 'CUSTOM_DOMAINS', {}) or {})
+    if domain:
+        return f"https://{domain}"
+    return f"{scheme}://{company.slug}.{settings.BASE_DOMAIN}"
+
+
 def request_base_url(request):
-    """Scheme + host the operator is on, e.g. https://testco.localhost:8005.
-    The tenant is resolved from this host, so a QR encoded with it round-trips
-    back to the same company's menu. (Phase 4 custom domains may add a canonical
-    override; until then, mirror the operator's host.)"""
+    """Origin to encode in a QR made from the dashboard. A venue with its own
+    domain always gets that domain — its tables must carry one address, the one
+    already printed. Otherwise mirror the operator's host (e.g.
+    https://testco.localhost:8005), which round-trips to the same tenant."""
+    from config.custom_domains import primary_domain_for
+    company = getattr(request, 'company', None)
+    if company is not None:
+        domain = primary_domain_for(company.slug, getattr(settings, 'CUSTOM_DOMAINS', {}) or {})
+        if domain:
+            return f"https://{domain}"
     return f"{request.scheme}://{request.get_host()}"
 
 

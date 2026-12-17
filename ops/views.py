@@ -173,8 +173,8 @@ def tenant_new(request):
         form = TenantCreateForm(request.POST)
         if form.is_valid():
             company, branch, user, password = form.save(lead=lead)
-            base_url = f"{request.scheme}://{company.slug}.{settings.BASE_DOMAIN}"
-            generate_qr_for_branch(branch, base_url)
+            from menu.dashboard.utils import company_base_url
+            generate_qr_for_branch(branch, company_base_url(company, request.scheme))
             request.session['ops_created_note'] = {
                 'company_id': company.id, 'username': user.username,
                 'password': password,

@@ -7,7 +7,7 @@ old-looking preview indefinitely. This command refreshes them in bulk.
 """
 from django.core.management.base import BaseCommand
 
-from menu.dashboard.utils import generate_qr_for_branch
+from menu.dashboard.utils import company_base_url, generate_qr_for_branch
 from menu.models import Branch, Company
 from menu.tenancy import reset_current_company, set_current_company
 
@@ -20,7 +20,7 @@ class Command(BaseCommand):
         parser.add_argument(
             '--base-url',
             help='Origin to encode, e.g. https://chillzone.zxyn.online. '
-                 'Defaults to https://<slug>.<BASE_DOMAIN> per company.')
+                 'Defaults to the venue\'s own domain if mapped, else https://<slug>.<BASE_DOMAIN>.')
         parser.add_argument('--dry-run', action='store_true')
 
     def handle(self, *args, **opts):
@@ -36,7 +36,7 @@ class Command(BaseCommand):
 
         total = 0
         for company in companies:
-            base_url = opts['base_url'] or f"https://{company.slug}.{settings.BASE_DOMAIN}"
+            base_url = opts['base_url'] or company_base_url(company)
             token = set_current_company(company)
             try:
                 for branch in Branch.objects.all():
