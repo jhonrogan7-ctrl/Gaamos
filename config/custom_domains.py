@@ -24,3 +24,12 @@ def parse_custom_domains(raw):
 def custom_domain_origins(domains):
     """CSRF trusted origins for the mapped domains (a guest POSTs from them)."""
     return [f'https://{host}' for host in domains]
+
+
+def with_custom_hosts(allowed_hosts, domains):
+    """ALLOWED_HOSTS plus the mapped domains. Prod pins the list to .gaamos.io;
+    without this a mapped domain is rejected (400) before tenant resolution."""
+    hosts = list(allowed_hosts)
+    if '*' in hosts:
+        return hosts
+    return hosts + [h for h in domains if h not in hosts]

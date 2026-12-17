@@ -10,8 +10,9 @@ BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "gaamos.io")
 RESERVED_SUBDOMAINS = {"app", "www", "menu", "admin", "api", "static", "media", "gaamos"}
 # A venue's own domain -> its tenant slug ("host=slug,host=slug"). Operator-managed.
 from config.custom_domains import (  # noqa: E402
-    DEFAULT_CUSTOM_DOMAINS, custom_domain_origins, parse_custom_domains)
+    DEFAULT_CUSTOM_DOMAINS, custom_domain_origins, parse_custom_domains, with_custom_hosts)
 CUSTOM_DOMAINS = parse_custom_domains(os.environ.get("CUSTOM_DOMAINS", DEFAULT_CUSTOM_DOMAINS))
+ALLOWED_HOSTS = with_custom_hosts(ALLOWED_HOSTS, CUSTOM_DOMAINS)
 
 # Behind Cloudflare Tunnel — TLS terminated at the edge, forwarded as plain HTTP.
 # Trust the forwarded proto so Django treats requests as secure and CSRF accepts

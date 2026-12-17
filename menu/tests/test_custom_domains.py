@@ -110,3 +110,28 @@ class DefaultMappingTest(TestCase):
     def test_juicery_domains_are_mapped_by_default(self):
         from config.custom_domains import DEFAULT_CUSTOM_DOMAINS
         self.assertEqual(parse_custom_domains(DEFAULT_CUSTOM_DOMAINS), DOMAINS)
+
+
+class CustomDomainAllowedHostsTest(TestCase):
+    """Prod pins ALLOWED_HOSTS to .gaamos.io; a mapped domain must be added to it,
+    or Django answers 400 (DisallowedHost) before the tenant is ever resolved."""
+
+    def test_custom_domains_appended_to_a_pinned_list(self):
+        from config.custom_domains import with_custom_hosts
+        self.assertEqual(with_custom_hosts(['.gaamos.io', 'localhost'], DOMAINS),
+                         ['.gaamos.io', 'localhost', 'thejuicerycafe.cafe', 'www.thejuicerycafe.cafe'])
+
+    def test_wildcard_list_left_alone(self):
+        from config.custom_domains import with_custom_hosts
+        self.assertEqual(with_custom_hosts(['*'], DOMAINS), ['*'])
+
+    def test_menu_served_with_prod_like_allowed_hosts(self):
+        from config.custom_domains import with_custom_hosts
+        from menu.models import Branch
+        company = Company.objects.create(name='The Juicery Cafe', slug='juicery', status='active')
+        Branch.all_objects.create(company=company, name='Main', slug='main-branch', address='Lakeside')
+        hosts = with_custom_hosts(['.gaamos.io', 'localhost', '127.0.0.1'], DOMAINS)
+        with self.settings(CUSTOM_DOMAINS=DOMAINS, ALLOWED_HOSTS=hosts):
+            resp = self.client.get('/?branch=main-branch', HTTP_HOST='thejuicerycafe.cafe', secure=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'The Juicery Cafe')
