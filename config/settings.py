@@ -8,6 +8,10 @@ DEBUG = os.environ.get("DEBUG", "0") == "1"
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "*").split(",")
 BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "gaamos.io")
 RESERVED_SUBDOMAINS = {"app", "www", "menu", "admin", "api", "static", "media", "gaamos"}
+# A venue's own domain -> its tenant slug ("host=slug,host=slug"). Operator-managed.
+from config.custom_domains import (  # noqa: E402
+    DEFAULT_CUSTOM_DOMAINS, custom_domain_origins, parse_custom_domains)
+CUSTOM_DOMAINS = parse_custom_domains(os.environ.get("CUSTOM_DOMAINS", DEFAULT_CUSTOM_DOMAINS))
 
 # Behind Cloudflare Tunnel — TLS terminated at the edge, forwarded as plain HTTP.
 # Trust the forwarded proto so Django treats requests as secure and CSRF accepts
@@ -16,6 +20,7 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 CSRF_TRUSTED_ORIGINS = os.environ.get(
     "CSRF_TRUSTED_ORIGINS", f"https://{BASE_DOMAIN},https://*.{BASE_DOMAIN}"
 ).split(",")
+CSRF_TRUSTED_ORIGINS += custom_domain_origins(CUSTOM_DOMAINS)
 
 # Production-only hardening. Skipped under DEBUG (local dev over plain HTTP),
 # so these never break the dev login flow. In prod, TLS is terminated at the

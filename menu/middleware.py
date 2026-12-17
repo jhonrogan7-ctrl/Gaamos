@@ -60,7 +60,10 @@ class TenantMiddleware:
         reserved = settings.RESERVED_SUBDOMAINS
 
         label = None
-        if host.endswith('.' + base):
+        custom = getattr(settings, 'CUSTOM_DOMAINS', {}) or {}
+        if host in custom:
+            label = custom[host]           # a venue's own domain (QRs printed with it)
+        elif host.endswith('.' + base):
             label = host[: -len('.' + base)].split('.')[0]
         elif host.endswith('.localhost'):
             label = host[: -len('.localhost')].split('.')[0]   # dev: <slug>.localhost
@@ -76,7 +79,7 @@ class TenantMiddleware:
             return company
 
         # reserved host / apex / bare localhost → no tenant → marketing landing.
-        # (Tenants are always reached via their own <slug>.<base> subdomain.)
+        # (Tenants are reached via <slug>.<base> or an operator-mapped custom domain.)
         return None
 
 
