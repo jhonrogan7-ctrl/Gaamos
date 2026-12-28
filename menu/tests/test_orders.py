@@ -336,6 +336,14 @@ class OrderStreamTest(TenantTestCase):
         events, _ = orders_payload(self.company.id, None, 0)
         self.assertTrue(any('—' in e for e in events))
 
+    def test_latest_order_id_is_scoped_to_company_and_branches(self):
+        from menu.dashboard.views import latest_order_id
+        o = Order.objects.create(branch=self.branch, total=0)
+        self.assertEqual(latest_order_id(self.company.id, None), o.pk)
+        self.assertEqual(latest_order_id(self.company.id, [self.branch.pk]), o.pk)
+        self.assertEqual(latest_order_id(self.company.id, []), 0)
+        self.assertEqual(latest_order_id(self.company.id + 999, None), 0)
+
     def test_stream_content_type(self):
         r = self.client.get('/dashboard/orders/stream/?once=1')
         self.assertEqual(r.status_code, 200)

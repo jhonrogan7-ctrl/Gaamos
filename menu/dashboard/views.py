@@ -1519,8 +1519,23 @@ def orders_payload(company_id, branch_ids, after_id):
     return events, max_id
 
 
+def latest_order_id(company_id, branch_ids):
+    """Newest order id in scope, 0 if none. Async-safe like orders_payload."""
+    qs = Order.all_objects.filter(company_id=company_id)
+    if branch_ids is not None:
+        qs = qs.filter(branch_id__in=branch_ids)
+    return qs.order_by('-pk').values_list('pk', flat=True).first() or 0
+
+
 async def _order_event_stream(company_id, branch_ids, once):
+    # The page re-fetches its whole list on every message, so past orders are
+    # not replayed: that sent hundreds of requests at once and used up the
+    # database connections. One "sync" on connect covers whatever arrived
+    # between the page render (or a dropped connection) and now.
     after_id = 0
+    if not once:
+        after_id = await sync_to_async(latest_order_id)(company_id, branch_ids)
+        yield b'data: sync\n\n'
     while True:
         events, after_id = await sync_to_async(orders_payload)(company_id, branch_ids, after_id)
         for e in events:
